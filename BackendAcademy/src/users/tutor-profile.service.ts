@@ -6,6 +6,7 @@ import { RateTutorDto } from './dto/rate-tutor.dto';
 import { VerifyTutorDto } from './dto/verify-tutor.dto';
 import { RequestVerificationDto } from './dto/request-verification.dto';
 import { VerificationStatus } from './interfaces/verification-status.enum';
+import { Review, ReputationDetails } from './interfaces/review.interface';
 
 export interface TutorEarningsSummary {
   tutorId: string;
@@ -23,6 +24,7 @@ export interface TutorEarningsSummary {
 @Injectable()
 export class TutorProfileService {
   private readonly profiles: Map<string, TutorProfileEntity> = new Map();
+  private readonly reviews: Map<string, Review> = new Map();
 
   async create(dto: CreateTutorProfileDto): Promise<TutorProfileEntity> {
     const profile = new TutorProfileEntity({
@@ -75,23 +77,77 @@ export class TutorProfileService {
     void _ignoredIsVerified;
     void _ignoredStatus;
     Object.assign(profile, safe, { updatedAt: new Date() });
+    profile.reputationScore = this.calculateReputation(profile);
     return profile;
   }
 
   async rate(id: string, dto: RateTutorDto): Promise<TutorProfileEntity> {
     const profile = this.profiles.get(id);
     if (!profile) throw new NotFoundException('Tutor profile not found');
+
     const total = profile.totalRatings * profile.averageRating + dto.rating;
     profile.totalRatings += 1;
     profile.averageRating = total / profile.totalRatings;
+
+    const review: Review = {
+      id: crypto.randomUUID(),
+      tutorProfileId: id,
+      raterUserId: dto.raterUserId,
+      rating: dto.rating,
+      review: dto.review,
+      createdAt: new Date(),
+    };
+    this.reviews.set(review.id, review);
+
+    profile.reputationScore = this.calculateReputation(profile);
     profile.updatedAt = new Date();
     return profile;
+  }
+
+  async getReviews(tutorProfileId: string): Promise<Review[]> {
+    const profile = this.profiles.get(tutorProfileId);
+    if (!profile) throw new NotFoundException('Tutor profile not found');
+
+    return Array.from(this.reviews.values())
+      .filter(r => r.tutorProfileId === tutorProfileId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+  }
+
+  async getReputation(tutorProfileId: string): Promise<ReputationDetails> {
+    const profile = this.profiles.get(tutorProfileId);
+    if (!profile) throw new NotFoundException('Tutor profile not found');
+
+    const reviewCount = Array.from(this.reviews.values()).filter(
+      r => r.tutorProfileId === tutorProfileId,
+    ).length;
+
+    const avgRatingNorm = (profile.averageRating / 5) * 100;
+    const ratingCountNorm = Math.min(profile.totalRatings / 100, 1) * 100;
+    const verifiedScore = profile.isVerified ? 100 : 0;
+    const coursesNorm = Math.min(profile.coursesCreated / 20, 1) * 100;
+
+    return {
+      tutorId: profile.id,
+      reputationScore: profile.reputationScore,
+      averageRating: profile.averageRating,
+      totalRatings: profile.totalRatings,
+      isVerified: profile.isVerified,
+      coursesCreated: profile.coursesCreated,
+      reviewCount,
+      breakdown: {
+        averageRatingWeight: +(avgRatingNorm * 0.5).toFixed(2),
+        ratingCountWeight: +(ratingCountNorm * 0.15).toFixed(2),
+        verifiedWeight: +(verifiedScore * 0.2).toFixed(2),
+        coursesWeight: +(coursesNorm * 0.15).toFixed(2),
+      },
+    };
   }
 
   async incrementCoursesCreated(id: string): Promise<void> {
     const profile = this.profiles.get(id);
     if (profile) {
       profile.coursesCreated += 1;
+      profile.reputationScore = this.calculateReputation(profile);
       profile.updatedAt = new Date();
     }
   }
@@ -120,7 +176,30 @@ export class TutorProfileService {
   }
 
   async remove(id: string): Promise<boolean> {
-    return this.profiles.delete(id);
+    const deleted = this.profiles.delete(id);
+    if (deleted) {
+      for (const [reviewId, review] of this.reviews) {
+        if (review.tutorProfileId === id) {
+          this.reviews.delete(reviewId);
+        }
+      }
+    }
+    return deleted;
+  }
+
+  private calculateReputation(profile: TutorProfileEntity): number {
+    const avgRatingNorm = (profile.averageRating / 5) * 100;
+    const ratingCountNorm = Math.min(profile.totalRatings / 100, 1) * 100;
+    const verifiedScore = profile.isVerified ? 100 : 0;
+    const coursesNorm = Math.min(profile.coursesCreated / 20, 1) * 100;
+
+    const score =
+      avgRatingNorm * 0.5 +
+      ratingCountNorm * 0.15 +
+      verifiedScore * 0.2 +
+      coursesNorm * 0.15;
+
+    return +score.toFixed(2);
   }
 
   // ------------------------------------------------------------------

@@ -12,3 +12,4 @@ export { UpdateTutorProfileDto } from './dto/update-tutor-profile.dto';
 export { RateTutorDto } from './dto/rate-tutor.dto';
 export { VerifyTutorDto } from './dto/verify-tutor.dto';
 export { RequestVerificationDto } from './dto/request-verification.dto';
+export { Review, ReputationDetails } from './interfaces/review.interface';

@@ -15,6 +15,7 @@ import { RateTutorDto } from './dto/rate-tutor.dto';
 import { VerifyTutorDto } from './dto/verify-tutor.dto';
 import { RequestVerificationDto } from './dto/request-verification.dto';
 import { TutorProfileEntity } from './tutor-profile.entity';
+import { Review, ReputationDetails } from './interfaces/review.interface';
 
 @Controller('tutors')
 export class TutorProfileController {
@@ -82,6 +83,16 @@ export class TutorProfileController {
     @Body() dto: RateTutorDto,
   ): Promise<TutorProfileEntity> {
     return this.tutorService.rate(id, dto);
+  }
+
+  @Get(':id/reviews')
+  async getReviews(@Param('id', ParseUUIDPipe) id: string): Promise<Review[]> {
+    return this.tutorService.getReviews(id);
+  }
+
+  @Get(':id/reputation')
+  async getReputation(@Param('id', ParseUUIDPipe) id: string): Promise<ReputationDetails> {
+    return this.tutorService.getReputation(id);
   }
 
   // ---- Verification lifecycle endpoints --------------------------------
